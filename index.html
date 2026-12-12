@@ -259,7 +259,7 @@ a{color:var(--gold2)}
     <div class="two"><button class="ghost" id="addWord">+ Word Jodo</button><button class="ghost" id="srtBtn">SRT Download</button></div>
 
     <h3>Auto Caption Setting</h3>
-    <div class="row"><label>Model</label><select id="asrModel"><option value="auto" selected>Auto ⚡ Fast (sab phone)</option><option value="fast">Fast ⚡ chhota model</option><option value="best">Best 🎯 bada model (slow, zyada sahi)</option></select></div>
+    <div class="row"><label>Model</label><select id="asrModel"><option value="auto" selected>Auto 🎯 Sahi Hindi (recommended)</option><option value="fast">Fast ⚡ chhota model (kam sahi)</option><option value="best">Best 🎯 bada model</option></select></div>
     <div class="row"><label>Bhasha</label><select id="asrLang"><option value="hindi" selected>Hindi / Hinglish</option><option value="english">English</option></select></div>
     <h3>Meri Saved Styles</h3>
     <div class="two"><button class="ghost" id="savePreset">💾 Style Save</button><button class="ghost" id="presetFileBtn">📂 Style Kholo</button></div>
@@ -365,7 +365,7 @@ a{color:var(--gold2)}
 
 <!-- Future ad banner slot: insert banner here. -->
 <div id="adSlot" aria-hidden="true"></div>
-<video id="vid" playsinline crossorigin="anonymous" style="display:none"></video>
+<video id="vid" playsinline preload="auto" crossorigin="anonymous" style="position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1"></video>
 <audio id="music" loop crossorigin="anonymous" style="display:none"></audio>
 <script>
 'use strict';
@@ -589,10 +589,12 @@ function setWordsFromText(text,quiet){
  renderWordList();
  if(!quiet)note(list.length+' words lag gaye. Play karke dekho, timing offset se aage-peeche kar sakte ho.',true);
 }
+let wordListLimit=120;
 function renderWordList(){
  const box=$('#wordList');box.innerHTML='';
  const frag=document.createDocumentFragment();
- words.forEach((wd,i)=>{
+ const shown=Math.min(words.length,wordListLimit);
+ words.slice(0,shown).forEach((wd,i)=>{
   const row=document.createElement('div');row.className='word';row.dataset.i=i;
   row.innerHTML='<button title="Yahan jao">▶</button><input type="text"><input type="number" step="0.1" min="0"><button title="Key word">⭐</button><button title="Hatao">🗑</button>';
   const[play,txt,tim,key,del]=row.children;
@@ -604,6 +606,12 @@ function renderWordList(){
   del.onclick=()=>{words.splice(i,1);renderWordList();markDirty();};
   frag.appendChild(row);
  });
+ if(words.length>shown){
+  const more=document.createElement('button');more.className='ghost';
+  more.textContent='… aur '+(words.length-shown)+' words — saare dikhao';
+  more.onclick=()=>{wordListLimit=words.length;renderWordList();};
+  frag.appendChild(more);
+ }
  box.appendChild(frag);markDirty();
 }
 function markKeyWords(){
@@ -666,8 +674,8 @@ function asrStatus(txt,pct){
 }
 function pickAsrModel(){
  const sel=$('#asrModel').value;
- if(sel==='best')return 'Xenova/whisper-base';
- return 'Xenova/whisper-tiny'; /* auto/fast: tiny = sab phone par reliable + fast */
+ if(sel==='fast')return 'Xenova/whisper-tiny';
+ return 'Xenova/whisper-base'; /* auto/best: base — tiny Hindi me words dohrata/gadbad karta hai */
 }
 function loadTransformers(){
  if(transformersPromise)return transformersPromise;
@@ -691,8 +699,9 @@ function loadTransformers(){
 function warmModel(){
  if(modelReady||asrPipePromise)return;
  const conn=navigator.connection;
- if(conn&&(conn.saveData||/2g/.test(conn.effectiveType||''))){
-  setModelStatus('Caption model video upload par load hoga.');return;}
+ if(conn&&(conn.saveData||/2g|3g/.test(conn.effectiveType||'')||
+   (conn.type&&conn.type!=='wifi'&&conn.type!=='ethernet'))){
+  setModelStatus('Caption model video upload par load hoga (pehli baar ~78MB, WiFi best).');return;}
  setModelStatus('⏳ Caption model taiyaar ho raha hai… pehli baar thoda time lagega, phir turant chalega.');
  getAsrPipe(pickAsrModel()).then(()=>{
   modelReady=true;
@@ -731,6 +740,7 @@ async function createPipeOnce(model){
   }
  }catch(e){}
  const files={};let shownPct=0;
+ const expectedMB=model.includes('base')?78:42; /* q8 kul size approx */
  const pipe=await T.pipeline('automatic-speech-recognition',model,{
   dtype:'q8',device:'wasm',
   progress_callback:p=>{
@@ -739,8 +749,9 @@ async function createPipeOnce(model){
    else if(p.file&&p.status==='done'&&files[p.file])files[p.file].loaded=files[p.file].total;
    let loaded=0,total=0;
    Object.values(files).forEach(f=>{loaded+=f.loaded;total+=f.total;});
-   if(total>0){
-    const pct=Math.max(shownPct,Math.min(100,Math.round(loaded/total*100)));
+   total=Math.max(total,expectedMB*1048576); /* saari files abhi list me nahi aayi hoti */
+   if(loaded>0){
+    const pct=Math.max(shownPct,Math.min(99,Math.round(loaded/total*100)));
     shownPct=pct;
     const txt='Model load ho raha hai… '+pct+'% ('+
      (loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB) — pehli baar hi hota hai, phir turant chalega.';
@@ -892,6 +903,43 @@ function chunksToWords(chunks,offset){
  out.forEach(w=>{if(w.end<=w.start)w.end=+(w.start+0.25).toFixed(2);});
  return out;
 }
+function sanitizeWords(list,duration){
+ /* hallucination safai: garbage token, duration ke bahar, dohraaye words, zyada speed */
+ const dur=duration>0?duration:1e9;
+ let out=(list||[]).filter(w=>{
+  const t=String(w.w||'').trim();if(!t)return false;
+  if(/[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(t))return false;
+  if(!/[A-Za-z0-9\u0900-\u097F]/.test(t))return false;
+  return true;
+ }).map(w=>({w:String(w.w).trim(),start:Math.max(0,+w.start||0),
+   end:Math.min(dur,+w.end||0),key:!!w.key}))
+  .filter(w=>w.start<dur-0.03);
+ out.sort((a,b)=>a.start-b.start);
+ const dedup=[];let runWord='',runCount=0;
+ for(const w of out){
+  const k=w.w.toLowerCase();
+  if(k===runWord)runCount++;else{runWord=k;runCount=1;}
+  if(runCount>2){ /* teesri baar se wahi word = loop, hatao; pehle wale ka end badha do */
+   if(dedup.length){const last=dedup[dedup.length-1];last.end=Math.max(last.end,Math.min(dur,w.end,last.start+1));}
+   continue;}
+  dedup.push(w);
+ }
+ const capped=[];
+ for(const w of dedup){
+  let recent=0;
+  for(let i=capped.length-1;i>=0&&capped[i].start>w.start-1;i--)recent++;
+  if(recent>=4)continue; /* 4 words/sec se zyada = gadbad */
+  capped.push(w);
+ }
+ const maxWords=Math.max(4,Math.ceil(dur*4));
+ const final=capped.slice(0,maxWords);
+ for(let i=0;i<final.length;i++){
+  if(i>0&&final[i].start<final[i-1].end)final[i].start=final[i-1].end;
+  if(final[i].end<=final[i].start)final[i].end=Math.min(dur,final[i].start+0.25);
+  final[i].start=+final[i].start.toFixed(2);final[i].end=+final[i].end.toFixed(2);
+ }
+ return final.filter(w=>w.start<dur);
+}
 function sliceBounds(audio,startIdx,maxLen){
  /* 28s ke tukde; kinara shaant jagah par rakho taaki word na kate */
  let end=Math.min(audio.length,startIdx+maxLen);
@@ -910,7 +958,7 @@ async function transcribeWhisper(model){
  await new Promise(r=>setTimeout(r,40));
  const full=await extractAudio16k(videoFile);
  if(asrCancel)throw new Error('__cancel__');
- const sizeTxt=model.includes('base')?'~85MB':'~40MB';
+ const sizeTxt=model.includes('base')?'~78MB':'~42MB';
  asrStatus(modelReady?'Model ready hai, caption shuru…':
   'Model load ho raha hai… pehli baar '+sizeTxt+' download hoga (WiFi best), phir turant chalega.',modelReady?-1:0);
  const pipe=await getAsrPipe(model);
@@ -918,36 +966,38 @@ async function transcribeWhisper(model){
  const from=Math.max(0,Math.floor(trimStart*16000));
  const to=Math.min(full.length,Math.ceil(Math.min(trimEnd,full.length/16000)*16000));
  const audio=full.subarray(from,Math.max(from+1600,to));
- const lang=$('#asrLang').value;
- const all=[];let idx=0,sliceNo=0;
- const totalSlices=Math.max(1,Math.ceil(audio.length/(28*16000)));
- while(idx<audio.length){
-  if(asrCancel)throw new Error('__cancel__');
-  const end=sliceBounds(audio,idx,28*16000);
-  sliceNo++;
-  const pct=Math.round(idx/audio.length*100);
-  asrStatus('Caption ban raha hai… hissa '+sliceNo+'/'+totalSlices+' ('+pct+'%) — tab band mat karo.',pct);
-  await new Promise(r=>setTimeout(r,40));
-  const part=audio.slice(idx,end);
-  const offset=trimStart+idx/16000;
-  let output=null;
-  const opts={language:lang,task:'transcribe',chunk_length_s:30,stride_length_s:5};
-  try{output=await pipe(part,Object.assign({return_timestamps:'word'},opts));}
+ const audioDur=audio.length/16000;
+ const lang=$('#asrLang').value==='english'?'english':'hindi';
+ const t0=Date.now();
+ const tick=setInterval(()=>{
+  const sec=Math.round((Date.now()-t0)/1000);
+  asrStatus('Caption ban raha hai… '+sec+' sec ho gaye — tab band mat karo, awaaz sun kar words likh raha hai.',-1);
+ },1000);
+ asrStatus('Caption ban raha hai… awaaz sun kar words likh raha hai.',-1);
+ let output=null;
+ const baseOpts={language:lang,task:'transcribe',chunk_length_s:30,stride_length_s:5};
+ const genOpts={temperature:0,do_sample:false,num_beams:1,
+  repetition_penalty:1.2,no_repeat_ngram_size:3,
+  max_new_tokens:Math.min(448,Math.max(64,Math.ceil(audioDur*7)))};
+ try{
+  try{output=await pipe(audio,Object.assign({return_timestamps:'word'},baseOpts,genOpts));}
   catch(e1){
-   try{output=await pipe(part,Object.assign({return_timestamps:true},opts));}
-   catch(e2){output=await pipe(part,opts);}
+   if(asrCancel)throw new Error('__cancel__');
+   try{output=await pipe(audio,Object.assign({return_timestamps:true},baseOpts));}
+   catch(e2){output=await pipe(audio,baseOpts);}
   }
-  let ws=chunksToWords(output.chunks,offset);
-  if(!ws.length&&output.text)
-   ws=chunksToWords([{text:output.text,timestamp:[0,part.length/16000]}],offset);
-  all.push.apply(all,ws);
-  idx=end;
- }
+ }finally{clearInterval(tick);}
+ if(asrCancel)throw new Error('__cancel__');
+ let ws=chunksToWords(output.chunks,trimStart);
+ if(!ws.length&&output.text)
+  ws=chunksToWords([{text:output.text,timestamp:[0,audioDur]}],trimStart);
+ ws=sanitizeWords(ws,Math.min(trimEnd,dur()));
  asrStatus('Caption ban gaya — 100%',100);
- return all;
+ return ws;
 }
 function captionDone(ws,how){
- words=ws;wordsAutoSpread=false;markKeyWords();renderWordList();
+ words=ws;wordsAutoSpread=false;wordListLimit=120;markKeyWords();renderWordList();
+ const mt=$('#manualText');if(mt)mt.value=ws.map(w=>w.w).join(' ');
  seekTo(trimStart);
  asrStatus('Ho gaya! '+ws.length+' words ban gaye'+(how?' ('+how+')':'')+'. Ab style chuno 👇',null);
  note('Caption taiyaar hai! Style chuno, phir Download karo.',true);
@@ -975,7 +1025,7 @@ async function startAutoCaption(){
  vid.pause();if(hasMusic)musicEl.pause();$('#playBtn').textContent='▶';
  const first=pickAsrModel();
  const attempts=first.includes('base')?[first,'Xenova/whisper-tiny']:
-  ['Xenova/whisper-tiny','Xenova/whisper-tiny'];
+  [first,'Xenova/whisper-base'];
  let lastErr=null;
  try{
   for(let a=0;a<attempts.length;a++){
@@ -987,12 +1037,16 @@ async function startAutoCaption(){
     }
     const ws=await transcribeWhisper(attempts[a]);
     if(!ws.length)throw new Error('awaaz samajh nahi aayi — saaf, tez awaaz wali video try karo');
+    if(a<attempts.length-1&&ws.length>12){
+     const uniq=new Set(ws.map(w=>w.w.toLowerCase())).size;
+     if(uniq/ws.length<0.25)throw new Error('caption gadbad aaya, dusre model se try kar raha hoon');
+    }
     captionDone(ws);
     lastErr=null;break;
    }catch(e){
     if(e&&e.message==='__cancel__')throw e;
     lastErr=e;
-    if(e&&/awaaz samajh nahi aayi|awaaz sunai nahi di/.test(e.message))break;
+    if(e&&/awaaz sunai nahi di|awaaz nahi nikal payi|bahut chhoti/.test(e.message))break;
    }
   }
   if(lastErr)throw lastErr;
@@ -1481,7 +1535,7 @@ function drawPersonCutout(W,H){
 }
 /* ---------- main render loop (fast: idle par draw skip, adaptive preview) ---------- */
 function fmt(t){t=Math.max(0,t||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');}
-let lastWordIdx=-1,lastFrameT=performance.now(),frameEMA=16,adaptCount=0;
+let lastWordIdx=-1,lastFrameT=performance.now(),frameEMA=16,adaptCount=0,lastIdleDraw=0;
 const seekEl=$('#seek'),timeEl=$('#timeLbl');
 function drawSafeGuides(W,H){
  ctx.save();ctx.strokeStyle='rgba(255,176,32,.85)';ctx.lineWidth=Math.max(2,W/360);ctx.setLineDash([10,8]);
@@ -1494,7 +1548,11 @@ function loop(){
  requestAnimationFrame(loop);
  const frameStart=performance.now();
  const playing=exporting||(hasVideo?!vid.paused:demoPlaying);
- if(!playing&&!needsDraw)return; /* pause/idle me CPU bilkul free */
+ if(!playing&&!needsDraw){
+  /* paused preview: frame der se aaye to aadhe sec me ek baar phir draw (kala frame na rahe) */
+  if(hasVideo&&vid.readyState>=2&&frameStart-lastIdleDraw>500){lastIdleDraw=frameStart;lastFrameT=frameStart;}
+  else{lastFrameT=frameStart;return;}
+ }
  needsDraw=false;
  frameNo++;
  const W=cv.width,H=cv.height,t=now();
@@ -1564,7 +1622,7 @@ fileIn.onchange=()=>{if(fileIn.files[0])loadVideo(fileIn.files[0]);};
 let videoURL=null;
 function loadVideo(file){
  videoFile=file;hasVideo=true;
- words=[];wordsAutoSpread=false;renderWordList();setDiag('');
+ words=[];wordsAutoSpread=false;wordListLimit=120;renderWordList();setDiag('');
  const er=$('#asrError');if(er)er.hidden=true;
  if(videoURL)URL.revokeObjectURL(videoURL);
  videoURL=URL.createObjectURL(file);vid.src=videoURL;
@@ -1574,6 +1632,7 @@ function loadVideo(file){
   ts.max=vid.duration;te.max=vid.duration;ts.value=0;te.value=vid.duration;
   ts.nextElementSibling.textContent='0s';te.nextElementSibling.textContent=vid.duration.toFixed(1)+'s';
   setCanvasSize(previewW);
+  try{vid.currentTime=Math.min(0.05,vid.duration/10);}catch(e){}
   $('#fileLbl').textContent='✅ '+file.name+' • '+fmt(vid.duration);
   note('Video lag gayi! Caption apne aap ban raha hai…',true);
   markDirty();
@@ -1599,6 +1658,9 @@ $('#playBtn').onclick=()=>{
 $('#seek').addEventListener('input',e=>{seekTo(+e.target.value/1000*dur());markDirty();});
 vid.addEventListener('seeked',markDirty);
 vid.addEventListener('loadeddata',markDirty);
+vid.addEventListener('canplay',markDirty);
+vid.addEventListener('playing',markDirty);
+vid.addEventListener('timeupdate',()=>{if(vid.paused)markDirty();});
 /* drag text / stickers on preview */
 let dragging=null;
 function canvasPos(e){const r=cv.getBoundingClientRect();
