@@ -105,7 +105,7 @@ h3{font-size:12.5px;margin:24px 0 10px;color:var(--gold2);letter-spacing:2px;tex
 .row{display:flex;align-items:center;gap:12px;margin:11px 0}
 .row label{flex:0 0 128px;font-size:13px;color:#e6e0d2;font-weight:600}
 .row output{flex:0 0 44px;text-align:right;font-size:12px;color:var(--gold2);font-weight:800;font-variant-numeric:tabular-nums}
-select,input[type=text],input[type=password],input[type=number],textarea{background:rgba(10,8,20,.65);border:1.5px solid var(--line2);
+select,input[type=text],input[type=number],textarea{background:rgba(10,8,20,.65);border:1.5px solid var(--line2);
  border-radius:14px;padding:11px 13px;min-height:46px;width:100%;box-shadow:inset 0 2px 8px rgba(0,0,0,.45)}
 select:focus,input:focus,textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,196,81,.22)}
 textarea{min-height:84px;resize:vertical;line-height:1.5}
@@ -194,19 +194,25 @@ a{color:var(--gold2)}
     <span id="fileLbl">Yahan tap karo — bina watermark, bilkul free</span>
   </div>
   <input type="file" id="fileIn" accept="video/*" hidden>
-  <div class="note" id="statusNote" style="width:min(92vw,520px)">Demo chal raha hai. Apni video upload karo, phir Caption Banao dabao.</div>
+  <div class="note" id="statusNote" style="width:min(92vw,520px)">📹 Apni video upload karo — caption apne aap ban jayega, kuch dabana nahi hai.</div>
  </section>
 
  <main class="panel">
   <!-- STEP 2 -->
   <button class="big stepBtn" id="autoBtn">🤖 2. Caption Banao</button>
   <progress id="asrProg" value="0" max="100" hidden></progress>
-  <p class="small" id="asrLbl">Bina key, bilkul free. Pehli baar model download hoga, phir fast chalega.</p>
+  <p class="small" id="asrLbl">Video upload karte hi caption apne aap banega — bilkul free, phone me hi banta hai.</p>
+  <p class="small" id="modelStatus">⏳ Caption model taiyaar ho raha hai…</p>
+  <p class="small" id="asrDiag"></p>
+  <div class="note" id="asrError" hidden></div>
+  <div style="height:8px"></div>
+  <button class="ghost" id="asrRetryBtn" hidden>🔄 Dobara Try Karo</button>
+  <div style="height:8px"></div>
   <button class="ghost" id="asrFallbackBtn" hidden>🎤 Dusre Tareeke Se Caption Banao</button>
   <button class="ghost" id="asrCancelBtn" hidden>⏹ Caption Roko</button>
   <button class="linkBtn" id="manualToggle">✍️ Khud text likhna hai?</button>
   <div id="manualBox" hidden>
-    <textarea id="manualText" placeholder="Bole hue words likho: ek lambi car de do bhagwan">ek lambi car de do bhagwan chalo thar nahi to block kar dunga paisa pending hai follow karo</textarea>
+    <textarea id="manualText" placeholder="Jo bola gaya hai, wo words yahan likho…"></textarea>
     <div style="height:8px"></div>
     <button class="ghost" id="manualBtn">Text Lagao</button>
   </div>
@@ -255,12 +261,6 @@ a{color:var(--gold2)}
     <h3>Auto Caption Setting</h3>
     <div class="row"><label>Model</label><select id="asrModel"><option value="auto" selected>Auto ⚡ Fast (sab phone)</option><option value="fast">Fast ⚡ chhota model</option><option value="best">Best 🎯 bada model (slow, zyada sahi)</option></select></div>
     <div class="row"><label>Bhasha</label><select id="asrLang"><option value="hindi" selected>Hindi / Hinglish</option><option value="english">English</option></select></div>
-    <h3>⚡ Fast Mode (optional)</h3>
-    <p class="small">Groq key hai to caption aur fast banega. Bina key ke upar wala button hi kaafi hai. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Free key</a></p>
-    <input type="password" id="groqKey" placeholder="Groq API key (gsk_...)">
-    <div style="height:8px"></div>
-    <button class="ghost" id="groqBtn">Fast Mode Se Banao</button>
-
     <h3>Meri Saved Styles</h3>
     <div class="two"><button class="ghost" id="savePreset">💾 Style Save</button><button class="ghost" id="presetFileBtn">📂 Style Kholo</button></div>
     <input type="file" id="presetFile" accept=".json,application/json" hidden>
@@ -650,37 +650,13 @@ function toRoman(str){
   else out+=c;}
  return out;
 }
-/* Groq Fast Mode (optional — key ho tabhi) */
-$('#groqBtn').onclick=async()=>{
- const key=$('#groqKey').value.trim();
- if(!videoFile){note('Pehle video upload karo.');return;}
- if(videoFile.size>24*1024*1024){note('Fast Mode ke liye file 24MB se chhoti chahiye. Upar wala Caption Banao bina key ke chalega.');return;}
- if(!key){note('Key nahi hai to koi baat nahi — upar 🤖 Caption Banao dabao, bina key chalega.');return;}
- const btn=$('#groqBtn');btn.disabled=true;btn.textContent='Awaaz sun raha hoon… ⏳';
- try{
-  const fd=new FormData();
-  fd.append('file',videoFile);fd.append('model','whisper-large-v3-turbo');
-  fd.append('response_format','verbose_json');
-  fd.append('timestamp_granularities[]','word');
-  fd.append('prompt','Hindi speech written in Roman Hinglish letters, for example: ek lambi car de do bhagwan, chalo thar nahi to block kar dunga.');
-  const r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',
-   {method:'POST',headers:{Authorization:'Bearer '+key},body:fd});
-  if(!r.ok)throw new Error(r.status===401?'API key galat hai — nayi key copy karke daalo':
-   r.status===413?'file bahut badi hai — chhoti clip try karo':'Groq error '+r.status);
-  const j=await r.json();
-  let ws=(j.words||[]).map(w=>({w:toRoman(String(w.word).trim()),start:+w.start,end:+w.end,key:false})).filter(w=>w.w);
-  if(!ws.length&&j.text){setWordsFromText(toRoman(j.text));}
-  else{words=ws;wordsAutoSpread=false;markKeyWords();renderWordList();
-   note('Ho gaya! '+ws.length+' words ban gaye. Style chuno, phir Download karo.',true);}
- }catch(err){note('Fast Mode nahi chala: '+err.message+'. Upar wala Caption Banao try karo.');}
- btn.disabled=false;btn.textContent='Fast Mode Se Banao';
-};
-/* ---------- Auto Caption bina key ----------
-   Engine 1: Whisper (transformers.js v3, ESM dynamic import from CDN — classic
-   <script src> se ye library load NAHI hoti, wahi purana "model not working" bug tha).
-   Engine 2 (fallback): Web Speech API (mic se video ki awaaz sun kar).
+/* ---------- Auto Caption (sab kuch pehle se fitted, kuch daalna nahi) ----------
+   Engine 1: Whisper phone ke andar (transformers.js v3, dynamic import).
+   Engine 2 (fallback): mic se video ki awaaz sun kar.
    Engine 3: khud text likho. Koi dead-end error nahi. */
 let asrPipe=null,asrModelName='',asrBusy=false,asrCancel=false,transformersPromise=null;
+let asrPipePromise=null,asrPipePromiseModel='',modelReady=false,pendingAuto=false;
+function setModelStatus(txt){const el=$('#modelStatus');if(el)el.textContent=txt;}
 function asrStatus(txt,pct){
  const lbl=$('#asrLbl'),bar=$('#asrProg');
  lbl.textContent=txt;
@@ -712,14 +688,34 @@ function loadTransformers(){
  })();
  return transformersPromise;
 }
-function warmAsrLibrary(){ /* video upload par sirf library (chhoti) pehle se laa lo, model nahi */
- if(navigator.connection&&navigator.connection.saveData)return;
- loadTransformers().catch(()=>{});
+function warmModel(){
+ if(modelReady||asrPipePromise)return;
+ const conn=navigator.connection;
+ if(conn&&(conn.saveData||/2g/.test(conn.effectiveType||''))){
+  setModelStatus('Caption model video upload par load hoga.');return;}
+ setModelStatus('⏳ Caption model taiyaar ho raha hai… pehli baar thoda time lagega, phir turant chalega.');
+ getAsrPipe(pickAsrModel()).then(()=>{
+  modelReady=true;
+  setModelStatus('✅ Model ready hai — video upload karte hi caption banega.');
+ }).catch(()=>{
+  setModelStatus('Caption model video upload par load hoga.');
+ });
 }
-async function getAsrPipe(model){
- if(asrPipe&&asrModelName===model)return asrPipe;
- if(asrPipe&&asrPipe.dispose){try{await asrPipe.dispose();}catch(e){}}
- asrPipe=null;asrModelName='';
+function scheduleWarmModel(){
+ const go=()=>warmModel();
+ if(window.requestIdleCallback)requestIdleCallback(go,{timeout:4000});
+ else setTimeout(go,1800);
+}
+async function clearModelCache(){
+ asrPipe=null;asrModelName='';modelReady=false;
+ try{
+  if(window.caches){
+   const keys=await caches.keys();
+   await Promise.all(keys.filter(k=>/transformers/i.test(k)).map(k=>caches.delete(k)));
+  }
+ }catch(e){}
+}
+async function createPipeOnce(model){
  const T=await loadTransformers();
  T.env.allowLocalModels=false;
  T.env.allowRemoteModels=true;
@@ -727,59 +723,153 @@ async function getAsrPipe(model){
  try{
   const wasm=T.env.backends&&T.env.backends.onnx&&T.env.backends.onnx.wasm;
   if(wasm){
-   wasm.proxy=false; /* cross-origin worker fail na ho — main thread par chalega */
+   /* .wasm files yahin se aayein — cross-origin me yahi sabse pakka raasta hai */
+   wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/dist/';
+   wasm.proxy=false;
    wasm.numThreads=window.crossOriginIsolated?
     Math.max(1,Math.min(4,navigator.hardwareConcurrency||2)):1;
   }
  }catch(e){}
- const files={};
+ const files={};let shownPct=0;
  const pipe=await T.pipeline('automatic-speech-recognition',model,{
   dtype:'q8',device:'wasm',
   progress_callback:p=>{
-   if(!p||!p.file)return;
-   if(p.status==='progress'&&p.total)files[p.file]={loaded:p.loaded||0,total:p.total};
-   else if(p.status==='done'&&files[p.file])files[p.file].loaded=files[p.file].total;
+   if(!p)return;
+   if(p.file&&p.status==='progress'&&p.total)files[p.file]={loaded:p.loaded||0,total:p.total};
+   else if(p.file&&p.status==='done'&&files[p.file])files[p.file].loaded=files[p.file].total;
    let loaded=0,total=0;
    Object.values(files).forEach(f=>{loaded+=f.loaded;total+=f.total;});
    if(total>0){
-    const pct=Math.round(loaded/total*100);
-    asrStatus('Model download ho raha hai… '+pct+'% ('+
-     (loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB) — pehli baar hi hota hai, phir cache se fast chalega.',pct);
+    const pct=Math.max(shownPct,Math.min(100,Math.round(loaded/total*100)));
+    shownPct=pct;
+    const txt='Model load ho raha hai… '+pct+'% ('+
+     (loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB) — pehli baar hi hota hai, phir turant chalega.';
+    setModelStatus('⏳ '+txt);
+    if(asrBusy)asrStatus(txt,pct);
+   }else if(p.status==='initiate'||p.status==='download'){
+    setModelStatus('⏳ Model load ho raha hai…');
+    if(asrBusy)asrStatus('Model load ho raha hai…',-1);
    }
   }});
- asrPipe=pipe;asrModelName=model;
  return pipe;
 }
-async function extractAudio16k(file){
- const buf=await file.arrayBuffer();
- const AC=window.AudioContext||window.webkitAudioContext;
- if(!AC)throw new Error('is browser me audio support nahi hai');
- let decoded=null,ctx=null;
- try{ /* 16kHz context: decode ke saath hi resample — memory kam, fast */
-  ctx=new AC({sampleRate:16000});
-  decoded=await ctx.decodeAudioData(buf.slice(0));
- }catch(e){
-  if(ctx&&ctx.close)try{await ctx.close();}catch(_){}
-  ctx=new AC();
-  decoded=await ctx.decodeAudioData(buf);
- }
- if(ctx&&ctx.close)try{await ctx.close();}catch(e){}
- let mono;
- if(decoded.sampleRate===16000){
-  mono=new Float32Array(decoded.length);
-  for(let ch=0;ch<decoded.numberOfChannels;ch++){
-   const d=decoded.getChannelData(ch);
-   for(let i=0;i<d.length;i++)mono[i]+=d[i]/decoded.numberOfChannels;
+function getAsrPipe(model){
+ if(asrPipe&&asrModelName===model)return Promise.resolve(asrPipe);
+ if(asrPipePromise&&asrPipePromiseModel===model)return asrPipePromise;
+ asrPipePromiseModel=model;
+ asrPipePromise=(async()=>{
+  if(asrPipe&&asrPipe.dispose){try{await asrPipe.dispose();}catch(e){}}
+  asrPipe=null;asrModelName='';
+  try{
+   asrPipe=await createPipeOnce(model);
+  }catch(e1){
+   /* purana kharab cache ho sakta hai — saaf karke ek baar fresh download */
+   setModelStatus('⏳ Model dobara fresh load ho raha hai…');
+   if(asrBusy)asrStatus('Model dobara fresh load ho raha hai…',-1);
+   await clearModelCache();
+   asrPipe=await createPipeOnce(model);
   }
- }else{
-  const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(decoded.duration*16000)),16000);
-  const src=off.createBufferSource();src.buffer=decoded;
-  src.connect(off.destination);src.start();
-  mono=(await off.startRendering()).getChannelData(0).slice();
+  asrModelName=model;modelReady=true;
+  setModelStatus('✅ Model ready hai — video upload karte hi caption banega.');
+  return asrPipe;
+ })();
+ asrPipePromise.catch(()=>{asrPipePromise=null;asrPipePromiseModel='';});
+ return asrPipePromise;
+}
+function audioPeak(a){let pk=0;for(let i=0;i<a.length;i+=7){const v=Math.abs(a[i]);if(v>pk)pk=v;}return pk;}
+function setDiag(txt){const el=$('#asrDiag');if(el)el.textContent=txt;}
+async function resampleTo16k(samples,rate){
+ if(rate===16000)return samples;
+ const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(samples.length*16000/rate)),16000);
+ const buf=off.createBuffer(1,samples.length,rate);
+ buf.getChannelData(0).set(samples);
+ const src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start();
+ return (await off.startRendering()).getChannelData(0).slice();
+}
+/* decode na ho to video chala kar awaaz pakdo (realtime, sirf fallback) */
+async function captureAudioByPlayback(){
+ const streamFn=vid.captureStream||vid.mozCaptureStream;
+ if(!streamFn)throw new Error('audio nikaalne ka dusra tareeka is browser me nahi hai');
+ const AC=window.AudioContext||window.webkitAudioContext;
+ const ctx=new AC();
+ await ctx.resume();
+ vid.currentTime=trimStart;vid.muted=false;vid.volume=1;
+ await vid.play().catch(()=>{});
+ await new Promise(r=>setTimeout(r,450));
+ const stream=streamFn.call(vid);
+ if(!stream.getAudioTracks().length){vid.pause();throw new Error('video me audio track nahi mila');}
+ const src=ctx.createMediaStreamSource(stream);
+ const proc=ctx.createScriptProcessor(4096,1,1);
+ const mute=ctx.createGain();mute.gain.value=0;
+ const chunks=[];let total=0;
+ proc.onaudioprocess=e=>{
+  const d=e.inputBuffer.getChannelData(0);
+  chunks.push(new Float32Array(d));total+=d.length;
+ };
+ src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
+ const endT=Math.min(trimEnd,dur());
+ vid.currentTime=trimStart;
+ await vid.play();
+ asrStatus('Audio nikaal raha hai… video chala kar awaaz sun raha hoon, awaaz aayegi, ghabrana mat.',-1);
+ await new Promise(resolve=>{
+  const iv=setInterval(()=>{
+   const span=Math.max(.1,endT-trimStart);
+   const pct=Math.min(100,Math.round((vid.currentTime-trimStart)/span*100));
+   asrStatus('Audio nikaal raha hai… '+pct+'%',pct);
+   if(asrCancel||vid.ended||vid.currentTime>=endT-.1){clearInterval(iv);resolve();}
+  },300);
+ });
+ vid.pause();
+ try{proc.disconnect();src.disconnect();}catch(e){}
+ const rate=ctx.sampleRate;
+ if(ctx.close)try{await ctx.close();}catch(e){}
+ if(asrCancel)throw new Error('__cancel__');
+ const all=new Float32Array(total);let off=0;
+ chunks.forEach(c=>{all.set(c,off);off+=c.length;});
+ return resampleTo16k(all,rate);
+}
+async function extractAudio16k(file){
+ let mono=null,decodeErr=null;
+ try{
+  const buf=await file.arrayBuffer();
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)throw new Error('is browser me audio support nahi hai');
+  let decoded=null,ctx=null;
+  try{
+   ctx=new AC({sampleRate:16000});
+   decoded=await ctx.decodeAudioData(buf.slice(0));
+  }catch(e){
+   if(ctx&&ctx.close)try{await ctx.close();}catch(_){}
+   ctx=new AC();
+   decoded=await ctx.decodeAudioData(buf);
+  }
+  if(ctx&&ctx.close)try{await ctx.close();}catch(e){}
+  if(decoded.sampleRate===16000){
+   mono=new Float32Array(decoded.length);
+   for(let ch=0;ch<decoded.numberOfChannels;ch++){
+    const d=decoded.getChannelData(ch);
+    for(let i=0;i<d.length;i++)mono[i]+=d[i]/decoded.numberOfChannels;
+   }
+  }else{
+   const off=new OfflineAudioContext(1,Math.max(1,Math.ceil(decoded.duration*16000)),16000);
+   const src=off.createBufferSource();src.buffer=decoded;
+   src.connect(off.destination);src.start();
+   mono=(await off.startRendering()).getChannelData(0).slice();
+  }
+ }catch(e){decodeErr=e;mono=null;}
+ if(!mono||mono.length<1600||audioPeak(mono)<0.0005){
+  /* decode fail ya khaali awaaz — dusre tareeke se pakdo */
+  try{mono=await captureAudioByPlayback();}
+  catch(e){
+   if(e&&e.message==='__cancel__')throw e;
+   throw new Error('video ki awaaz nahi nikal payi'+(decodeErr?' ('+String(decodeErr.message||decodeErr).slice(0,80)+')':'')+' — dusri video try karo');
+  }
  }
- /* halki awaaz tez karo taaki model saaf sune */
- let peak=0;for(let i=0;i<mono.length;i+=7){const a=Math.abs(mono[i]);if(a>peak)peak=a;}
- if(peak>0.01&&peak<0.9){const g=Math.min(4,0.95/peak);
+ if(!mono||mono.length<1600)throw new Error('video me awaaz bahut chhoti hai');
+ const peak=audioPeak(mono);
+ setDiag('Audio mil gaya: '+(mono.length/16000).toFixed(1)+' sec • awaaz level '+Math.round(peak*100)+'%');
+ if(peak<0.0005)throw new Error('video me awaaz sunai nahi di — awaaz wali video upload karo');
+ if(peak<0.9){const g=Math.min(4,0.95/peak);
   for(let i=0;i<mono.length;i++)mono[i]*=g;}
  return mono;
 }
@@ -816,13 +906,15 @@ function sliceBounds(audio,startIdx,maxLen){
  return end;
 }
 async function transcribeWhisper(model){
- const sizeTxt=model.includes('base')?'~85MB':'~40MB';
- asrStatus('Model taiyaar ho raha hai… pehli baar '+sizeTxt+' download hoga (WiFi best), phir cache se turant chalega.',0);
- const pipe=await getAsrPipe(model);
- if(asrCancel)throw new Error('__cancel__');
- asrStatus('Video ki awaaz nikaal raha hoon…',-1);
+ asrStatus('Audio nikaal raha hai…',-1);
  await new Promise(r=>setTimeout(r,40));
  const full=await extractAudio16k(videoFile);
+ if(asrCancel)throw new Error('__cancel__');
+ const sizeTxt=model.includes('base')?'~85MB':'~40MB';
+ asrStatus(modelReady?'Model ready hai, caption shuru…':
+  'Model load ho raha hai… pehli baar '+sizeTxt+' download hoga (WiFi best), phir turant chalega.',modelReady?-1:0);
+ const pipe=await getAsrPipe(model);
+ if(asrCancel)throw new Error('__cancel__');
  const from=Math.max(0,Math.floor(trimStart*16000));
  const to=Math.min(full.length,Math.ceil(Math.min(trimEnd,full.length/16000)*16000));
  const audio=full.subarray(from,Math.max(from+1600,to));
@@ -833,14 +925,13 @@ async function transcribeWhisper(model){
   if(asrCancel)throw new Error('__cancel__');
   const end=sliceBounds(audio,idx,28*16000);
   sliceNo++;
-  asrStatus('🎧 Awaaz sun raha hoon… hissa '+sliceNo+'/'+totalSlices+
-   ' ('+Math.round(idx/audio.length*100)+'%) — tab band mat karo.',
-   Math.round(idx/audio.length*100));
-  await new Promise(r=>setTimeout(r,40)); /* progress paint ho jaye */
+  const pct=Math.round(idx/audio.length*100);
+  asrStatus('Caption ban raha hai… hissa '+sliceNo+'/'+totalSlices+' ('+pct+'%) — tab band mat karo.',pct);
+  await new Promise(r=>setTimeout(r,40));
   const part=audio.slice(idx,end);
   const offset=trimStart+idx/16000;
   let output=null;
-  const opts={language:lang,task:'transcribe'};
+  const opts={language:lang,task:'transcribe',chunk_length_s:30,stride_length_s:5};
   try{output=await pipe(part,Object.assign({return_timestamps:'word'},opts));}
   catch(e1){
    try{output=await pipe(part,Object.assign({return_timestamps:true},opts));}
@@ -852,7 +943,7 @@ async function transcribeWhisper(model){
   all.push.apply(all,ws);
   idx=end;
  }
- asrStatus('🎧 Awaaz sun liya — 100%',100);
+ asrStatus('Caption ban gaya — 100%',100);
  return all;
 }
 function captionDone(ws,how){
@@ -860,33 +951,40 @@ function captionDone(ws,how){
  seekTo(trimStart);
  asrStatus('Ho gaya! '+ws.length+' words ban gaye'+(how?' ('+how+')':'')+'. Ab style chuno 👇',null);
  note('Caption taiyaar hai! Style chuno, phir Download karo.',true);
- $('#asrFallbackBtn').hidden=true;
+ $('#asrFallbackBtn').hidden=true;$('#asrRetryBtn').hidden=true;
+ const er=$('#asrError');if(er)er.hidden=true;
  const sh=$('#styleHead');if(sh)sh.scrollIntoView({behavior:'smooth',block:'start'});
+ if(hasVideo){vid.play().catch(()=>{});$('#playBtn').textContent='⏸';}
 }
 function offerFallbacks(reason){
- asrStatus(reason,null);
+ asrStatus('Caption is baar nahi bana. Neeche dobara try karo, ya dusra tareeka use karo.',null);
+ const er=$('#asrError');
+ if(er){er.hidden=false;er.textContent='⚠️ '+reason;}
+ $('#asrRetryBtn').hidden=false;
  $('#asrFallbackBtn').hidden=false;
  const mb=$('#manualBox');if(mb)mb.hidden=false;
- note('Ek tareeka nahi chala to koi baat nahi — neeche 🎤 dusra tareeka hai, ya khud text likh kar bhi caption ban jayega.');
+ note('Ek tareeka nahi chala to koi baat nahi — 🔄 Dobara Try Karo dabao, ya 🎤 dusra tareeka hai, ya khud text likh kar bhi caption ban jayega.');
 }
-$('#autoBtn').onclick=async()=>{
- if(asrBusy)return;
- if(!videoFile){note('Pehle 📹 Video Upload Karo, phir Caption Banao dabao.');return;}
+async function startAutoCaption(){
+ if(!videoFile){note('Pehle 📹 Video Upload Karo — caption apne aap ban jayega.');return;}
+ if(asrBusy){asrCancel=true;pendingAuto=true;return;}
  asrBusy=true;asrCancel=false;
  const btn=$('#autoBtn');btn.disabled=true;btn.textContent='⏳ Caption ban raha hai…';
- $('#asrCancelBtn').hidden=false;$('#asrFallbackBtn').hidden=true;
- vid.pause();if(hasMusic)musicEl.pause();
+ $('#asrCancelBtn').hidden=false;$('#asrFallbackBtn').hidden=true;$('#asrRetryBtn').hidden=true;
+ const er=$('#asrError');if(er)er.hidden=true;
+ vid.pause();if(hasMusic)musicEl.pause();$('#playBtn').textContent='▶';
  const first=pickAsrModel();
- /* auto-retry: bada fail -> chhota; chhota fail (net/download) -> ek baar phir chhota */
  const attempts=first.includes('base')?[first,'Xenova/whisper-tiny']:
   ['Xenova/whisper-tiny','Xenova/whisper-tiny'];
  let lastErr=null;
  try{
   for(let a=0;a<attempts.length;a++){
    try{
-    if(a>0)asrStatus(attempts[a]!==attempts[a-1]?
-     'Bada model nahi chala — chhote fast model se dobara try kar raha hoon…':
-     'Ek baar phir try kar raha hoon… net slow ho sakta hai, thoda ruko.',0);
+    if(a>0){
+     asrStatus('Ek baar phir try kar raha hoon…',-1);
+     if(lastErr&&/onnx|session|model|wasm|fetch|network|cache|load/i.test(lastErr.message||''))
+      await clearModelCache();
+    }
     const ws=await transcribeWhisper(attempts[a]);
     if(!ws.length)throw new Error('awaaz samajh nahi aayi — saaf, tez awaaz wali video try karo');
     captionDone(ws);
@@ -894,25 +992,26 @@ $('#autoBtn').onclick=async()=>{
    }catch(e){
     if(e&&e.message==='__cancel__')throw e;
     lastErr=e;
-    if(attempts[a]===asrModelName){asrPipe=null;asrModelName='';} /* kharab pipe hatao */
-    /* awaaz hi samajh na aayi ho to wahi model dobara chalana bekaar hai */
-    if(e&&/awaaz samajh nahi aayi/.test(e.message))break;
+    if(e&&/awaaz samajh nahi aayi|awaaz sunai nahi di/.test(e.message))break;
    }
   }
   if(lastErr)throw lastErr;
  }catch(err){
   if(err&&err.message==='__cancel__'){
-   asrStatus('Caption rok diya. Dobara 🤖 Caption Banao dabao jab ready ho.',null);
+   if(!pendingAuto)asrStatus('Caption rok diya. Dobara 🤖 Caption Banao dabao jab ready ho.',null);
   }else{
    const msg=(err&&err.message)?err.message:String(err);
-   offerFallbacks('Auto caption is baar nahi bana ('+msg.slice(0,140)+'). Net check karke dobara try karo, ya neeche wala dusra tareeka use karo.');
+   offerFallbacks(msg.slice(0,220));
   }
  }
  btn.disabled=false;btn.textContent='🤖 2. Caption Banao';
  $('#asrCancelBtn').hidden=true;asrBusy=false;
-};
+ if(pendingAuto){pendingAuto=false;setTimeout(startAutoCaption,350);}
+}
+$('#autoBtn').onclick=startAutoCaption;
+$('#asrRetryBtn').onclick=startAutoCaption;
 $('#asrCancelBtn').onclick=()=>{asrCancel=true;speechStop();};
-/* ---------- Engine 2: Web Speech API (mic se video ki awaaz) ---------- */
+/* ---------- Engine 2: mic se video ki awaaz sun kar ---------- */
 let speechActive=false,speechRec=null,speechTimer=null;
 function speechStop(){
  if(speechTimer){clearInterval(speechTimer);speechTimer=null;}
@@ -1188,7 +1287,13 @@ function drawVipCaption(t,W,H,idx,wd,tr,cx,cy){
  });
 }
 function drawCaption(t,W,H,idx){
- if(!words.length)return;
+ if(!words.length){
+  if(exporting)return;
+  const txt=hasVideo?(asrBusy?'Caption ban raha hai…':'Caption yahan aayega'):'Video upload karo';
+  const spr=makeSprite(txt,W,{mul:.5,solid:'#ffffff',glowI:0,shadow:true,depth:0,upper:false});
+  drawSprite(spr,W/2,H*.58,W,{alpha:.92});
+  return;
+ }
  if(idx===undefined)idx=wordIndexAt(t);
  if(idx<0)return;
  const wd=words[idx],[cx,cy]=captionPos(idx,W,H);
@@ -1459,6 +1564,8 @@ fileIn.onchange=()=>{if(fileIn.files[0])loadVideo(fileIn.files[0]);};
 let videoURL=null;
 function loadVideo(file){
  videoFile=file;hasVideo=true;
+ words=[];wordsAutoSpread=false;renderWordList();setDiag('');
+ const er=$('#asrError');if(er)er.hidden=true;
  if(videoURL)URL.revokeObjectURL(videoURL);
  videoURL=URL.createObjectURL(file);vid.src=videoURL;
  vid.onloadedmetadata=()=>{
@@ -1468,14 +1575,13 @@ function loadVideo(file){
   ts.nextElementSibling.textContent='0s';te.nextElementSibling.textContent=vid.duration.toFixed(1)+'s';
   setCanvasSize(previewW);
   $('#fileLbl').textContent='✅ '+file.name+' • '+fmt(vid.duration);
-  /* demo words the to nayi video ki length par phaila do */
-  if(wordsAutoSpread&&words.length)
-   setWordsFromText(words.map(w=>w.w).join(' '),true);
-  note('Video lag gayi! Ab 🤖 Caption Banao dabao.',true);
-  if(typeof warmAsrLibrary==='function')warmAsrLibrary();
+  note('Video lag gayi! Caption apne aap ban raha hai…',true);
   markDirty();
-  vid.play().catch(()=>{});$('#playBtn').textContent='⏸';
-  if(hasMusic)musicEl.play().catch(()=>{});
+  startAutoCaption();
+ };
+ vid.onerror=()=>{
+  note('Ye video file khul nahi payi — dusri video (MP4) try karo.');
+  offerFallbacks('Video file browser me khul nahi payi. MP4 format wali video try karo.');
  };
 }
 $('#playBtn').onclick=()=>{
@@ -1661,14 +1767,15 @@ $('#projectFile').onchange=async()=>{
  }catch(e){note('Ye project file sahi nahi lagi.');}
 };
 /* ---------- init ---------- */
-setWordsFromText($('#manualText').value,true);
+words=[];renderWordList();
 applyPreset(PRESETS[0],$('#presetGrid').children[0]); /* VIP Red Glow default — reel wala look */
-note('Demo chal raha hai. Apni video upload karo, phir Caption Banao dabao.');
+note('📹 Apni video upload karo — caption apne aap ban jayega, kuch dabana nahi hai.');
+scheduleWarmModel();
 setCanvasSize(previewW);markDirty();loop();
 if(document.fonts&&document.fonts.ready)
  document.fonts.ready.then(()=>{spriteCache.clear();markDirty();});
 if('serviceWorker' in navigator){
- navigator.serviceWorker.register('data:application/javascript;base64,Y29uc3QgQz0nY2FwdGlvbi1lZGl0b3ItdjInOwpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoJ2luc3RhbGwnLGU9PntlLndhaXRVbnRpbChjYWNoZXMub3BlbihDKS50aGVuKGM9PmMuYWRkQWxsKFsnLi4vaW5kZXguaHRtbCddKSkuY2F0Y2goKCk9Pnt9KSk7c2VsZi5za2lwV2FpdGluZygpO30pOwpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoJ2FjdGl2YXRlJyxlPT5zZWxmLmNsaWVudHMuY2xhaW0oKSk7CnNlbGYuYWRkRXZlbnRMaXN0ZW5lcignZmV0Y2gnLGU9PntlLnJlc3BvbmRXaXRoKGZldGNoKGUucmVxdWVzdCkuY2F0Y2goKCk9PmNhY2hlcy5tYXRjaChlLnJlcXVlc3QpKSk7fSk7Cg==').catch(()=>{});
+ navigator.serviceWorker.register('data:application/javascript;base64,Y29uc3QgQz0nY2FwdGlvbi1lZGl0b3ItdjMnOwpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoJ2luc3RhbGwnLGU9PntlLndhaXRVbnRpbChjYWNoZXMub3BlbihDKS50aGVuKGM9PmMuYWRkQWxsKFsnLi4vaW5kZXguaHRtbCddKSkuY2F0Y2goKCk9Pnt9KSk7c2VsZi5za2lwV2FpdGluZygpO30pOwpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoJ2FjdGl2YXRlJyxlPT57ZS53YWl0VW50aWwoY2FjaGVzLmtleXMoKS50aGVuKGtzPT5Qcm9taXNlLmFsbChrcy5maWx0ZXIoaz0+ay5zdGFydHNXaXRoKCdjYXB0aW9uLWVkaXRvci0nKSYmayE9PUMpLm1hcChrPT5jYWNoZXMuZGVsZXRlKGspKSkpKTtzZWxmLmNsaWVudHMuY2xhaW0oKTt9KTsKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsZT0+e2UucmVzcG9uZFdpdGgoZmV0Y2goZS5yZXF1ZXN0KS5jYXRjaCgoKT0+Y2FjaGVzLm1hdGNoKGUucmVxdWVzdCkpKTt9KTsK').catch(()=>{});
 }
 </script>
 <nav class="bottomBar" aria-label="Steps">
