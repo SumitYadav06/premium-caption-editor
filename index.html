@@ -10,7 +10,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Luckiest+Guy&family=Pacifico&family=Yellowtail&family=Poppins:wght@600;800;900&family=Sora:wght@700;800&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
-
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,7 +17,7 @@
 <div class="wrap">
 <header class="topbar"><div class="crown">👑</div><div><div class="brand">Caption <em>Studio</em></div><div class="tag">Premium Reel Editor</div></div><span class="vipPill">★ VIP FREE</span></header>
 <section class="stage">
-<div class="canvasBox"><canvas id="cv" width="720" height="1280"></canvas></div>
+<div class="canvasBox"><video id="vid" playsinline preload="auto" crossorigin="anonymous"></video><canvas id="cv" width="720" height="1280"></canvas></div>
 <div class="transport">
 <button class="playBtn" id="playBtn" aria-label="Play ya pause">▶</button>
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
@@ -62,7 +61,7 @@
 </div>
 <!-- STEP 3 -->
 <h2 class="stepHead" id="styleHead">🎨 3. Style Chuno</h2>
-<p class="sub">👑 <b>VIP Glow styles</b> — bade condensed akshar, soft color glow, word-by-word pop. Reel wala premium look, bina watermark.</p>
+<p class="sub">👑 <b>VIP Glow styles</b> — bade condensed akshar, halka soft glow, saaf padhne wala text, word-by-word pop. Reel wala premium look, bina watermark.</p>
 <div class="grid" id="presetGrid"></div>
 <label class="cutRow"><span>✂️ Text Peeche Karo<small>ON = text bande ke peeche, OFF = saamne</small></span><input type="checkbox" id="cutoutTgl"></label>
 <p class="small" id="cutoutNote"></p>
@@ -200,7 +199,6 @@
 </div>
 <!-- Future ad banner slot: insert banner here. -->
 <div id="adSlot" aria-hidden="true"></div>
-<video id="vid" playsinline preload="auto" crossorigin="anonymous" style="position:fixed;left:50%;top:0;transform:translateX(-50%);width:min(92vw,400px);height:min(70vh,640px);object-fit:cover;opacity:.02;pointer-events:none;z-index:-1"></video>
 <audio id="music" loop crossorigin="anonymous" style="display:none"></audio>
 <script src="app1.js"></script>
 <script src="app2.js"></script>
@@ -210,6 +208,6 @@
 <button data-go="styleHead">🎨 Style</button><button class="hot" data-go="dlHead">⬇️ Download</button>
 </nav>
 <script src="app4.js"></script>
-<script src="app5.js"></script>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}</script>
 </body>
 </html>
